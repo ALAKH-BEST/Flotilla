@@ -81,7 +81,8 @@ type Node struct {
 
 	// Group commit. A command is appended to the log under mu, then mu is let go while the log is
 	// made durable, so other commands can be appended meanwhile and all of them share one sync.
-	// dirty counts the commands appended; durable is how many of them are known to be on disk.
+	// dirty counts the appends (a leader's commands, or the entries a follower takes from its
+	// leader); durable is how many of them are known to be on disk.
 	// Every save of the whole state (persist, or the syncer's) is numbered by capSeq as it is
 	// captured under mu, and saveMu keeps the saves in that order, dropping a capture that a newer
 	// one has already overtaken, so an older state is never written over a newer one.

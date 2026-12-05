@@ -269,8 +269,28 @@ func (n *Node) HandleAppendEntries(args *AppendEntriesArgs) *AppendEntriesReply 
 		break
 	}
 	if changed {
-		n.persist()
+		// Like a proposal, the new entries are made durable by the syncer, which covers every
+		// append waiting at that moment with one sync; this handler lets go of the lock meanwhile.
+		n.dirty++
+		n.syncCond.Broadcast()
 		n.refreshMembers() // an appended entry may change the membership; a truncated one may undo it
+	}
+
+	// The leader counts this reply as "everything up to here is on my disk", so wait until it is.
+	// That covers entries appended by other messages still waiting for their sync too: a repeated
+	// message finds its entries already in the log, but they are not safe until the sync is done.
+	term := reply.Term
+	target := n.dirty // fixed now: later appends must not keep this reply waiting
+	for n.durable < target && !n.stopped {
+		n.syncCond.Wait()
+	}
+	if n.stopped {
+		return &AppendEntriesReply{Term: n.currentTerm}
+	}
+	if n.currentTerm != term {
+		// A newer term began while the sync ran, and the log may have been rewritten for its leader.
+		// Say nothing that could make the old leader count entries this node may no longer hold.
+		return &AppendEntriesReply{Term: n.currentTerm}
 	}
 
 	if args.LeaderCommit > n.commitIndex {
